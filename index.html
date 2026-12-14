@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1a0f0a">
+<title>iPhone 三烤暖手宝 · CPU / GPU / ML 负载</title>
+<style>
+  :root{
+    --bg:#160c07; --card:#241410; --card2:#2e1a12; --line:#4a2c1c;
+    --text:#fff4e8; --muted:#d8bfa8; --accent:#ff7a2f; --accent2:#ffb02e;
+    --danger:#ff4d4d; --ok:#7ee08a; --radius:18px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;background:radial-gradient(120% 90% at 50% 0%, #3a1c0d 0%, var(--bg) 55%);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;}
+  body{padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 28px);max-width:560px;margin:0 auto}
+  h1{font-size:26px;line-height:1.25;margin:6px 0 4px}
+  .sub{color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 14px}
+  .pill{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:12px;color:var(--muted);background:rgba(255,255,255,.04)}
+  .pill.on{color:#1a0f0a;background:linear-gradient(90deg,var(--accent2),var(--accent));border-color:transparent;font-weight:700}
+  .card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:12px 0}
+  .card h2{font-size:16px;margin:0 0 10px}
+  .card p,.card li{font-size:13.5px;line-height:1.65;color:var(--muted)}
+  .card ul{margin:6px 0 0;padding-left:18px}
+  .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .seg button{appearance:none;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--text);
+    border-radius:12px;padding:11px 6px;font-size:14px;font-weight:600}
+  .seg button.active{background:linear-gradient(180deg,var(--accent2),var(--accent));color:#1a0f0a;border-color:transparent}
+  .seg small{display:block;font-weight:400;font-size:11px;opacity:.85;margin-top:2px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dashed rgba(255,255,255,.08)}
+  .row:last-child{border-bottom:none}
+  .row .t{font-size:14.5px;font-weight:600}
+  .row .d{font-size:12px;color:var(--muted);line-height:1.5;margin-top:2px}
+  .switch{position:relative;width:52px;height:30px;flex:0 0 auto}
+  .switch input{opacity:0;width:0;height:0}
+  .track{position:absolute;inset:0;border-radius:999px;background:#4a3226;transition:.2s}
+  .track:before{content:"";position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s}
+  .switch input:checked + .track{background:linear-gradient(90deg,var(--accent2),var(--accent))}
+  .switch input:checked + .track:before{transform:translateX(22px)}
+  select{width:100%;padding:11px;border-radius:12px;border:1px solid var(--line);background:#1d100a;color:var(--text);font-size:15px}
+  #glWrap{border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#000}
+  #gl{display:block;width:100%;height:300px}
+  #glWrap:fullscreen #gl{height:100vh}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stat{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:10px}
+  .stat .k{font-size:11.5px;color:var(--muted)}
+  .stat .v{font-size:19px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
+  .stat .u{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.45}
+  .meter{height:12px;border-radius:999px;background:#3a2417;overflow:hidden;border:1px solid var(--line)}
+  #heatBar{height:100%;width:0%;background:linear-gradient(90deg,#ffb02e,#ff7a2f,#ff4d4d);transition:width .6s}
+  .big{width:100%;border:none;border-radius:16px;padding:17px;font-size:19px;font-weight:800;color:#1a0f0a;
+    background:linear-gradient(180deg,var(--accent2),var(--accent));box-shadow:0 8px 24px rgba(255,122,47,.35)}
+  .big.stop{background:linear-gradient(180deg,#ff7a6b,#ff4d4d);color:#fff}
+  .ghost{width:100%;margin-top:8px;border:1px solid var(--line);border-radius:14px;padding:12px;font-size:14.5px;
+    background:rgba(255,255,255,.04);color:var(--text);font-weight:600}
+  .warn{border-color:#7a3b2e;background:linear-gradient(180deg,#33200f,#241410)}
+  .warn h2{color:#ffb02e}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;word-break:break-all}
+  #log{max-height:150px;overflow:auto;font-size:12px;line-height:1.6;color:var(--muted)}
+  video#cam{width:100%;border-radius:12px;display:none;margin-top:8px;background:#000}
+  a{color:var(--accent2)}
+</style>
+</head>
+<body>
+  <span class="pill" id="statusPill">未启动</span>
+  <h1>iPhone 三烤暖手宝</h1>
+  <p class="sub">CPU 多核 + GPU 着色器 + ML 计算负载一起跑，把手机变成暖手宝。先看安全须知，选好强度再点启动。停止按钮随时可用，到时自动停。</p>
+
+  <div class="card">
+    <h2>强度</h2>
+    <div class="seg" id="intensitySeg">
+      <button data-level="gentle">温和<small>约一半核心</small></button>
+      <button data-level="standard" class="active">标准三烤<small>全部核心</small></button>
+      <button data-level="extreme">极限<small>超额线程+高迭代</small></button>
+    </div>
+    <div style="height:10px"></div>
+    <label for="duration" style="font-size:13px;color:var(--muted)">自动停止时间（防过热、防睡着忘记）</label>
+    <div style="height:6px"></div>
+    <select id="duration">
+      <option value="5">5 分钟</option>
+      <option value="10" selected>10 分钟（推荐）</option>
+      <option value="20">20 分钟</option>
+      <option value="30">30 分钟（上限）</option>
+    </select>
+  </div>
+
+  <div class="card">
+    <h2>发热部件（可单独开关）</h2>
+    <div class="row"><div><div class="t">CPU · 多核计算</div><div class="d">Web Worker 多线程跑矩阵与超越函数，核心负载主力</div></div>
+      <label class="switch"><input type="checkbox" id="tgCpu" checked><span class="track"></span></label></div>
+    <div class="row"><div><div class="t">GPU · 着色器渲染</div><div class="d">WebGL 全屏高迭代分形着色器，分辨率越高越热</div></div>
+      <label class="switch"><input type="checkbox" id="tgGpu" checked><span class="track"></span></label></div>
+    <div class="row"><div><div class="t">ML · 神经网络式计算</div><div class="d">优先 WebGPU 计算着色器 / WebNN；Safari 未开放神经引擎直调时自动降级（见下方说明）</div></div>
+      <label class="switch"><input type="checkbox" id="tgMl" checked><span class="track"></span></label></div>
+    <div class="row"><div><div class="t">屏幕常亮 + 高亮画面</div><div class="d">WakeLock 防息屏；请手动把系统亮度拉满，网页改不了系统亮度</div></div>
+      <label class="switch"><input type="checkbox" id="tgWake" checked><span class="track"></span></label></div>
+    <div class="row"><div><div class="t">网络 · 无线电负载（可选）</div><div class="d">循环拉取本页加热 Wi-Fi/蜂窝模块。建议连 Wi-Fi，蜂窝会耗流量</div></div>
+      <label class="switch"><input type="checkbox" id="tgNet"><span class="track"></span></label></div>
+    <div class="row"><div><div class="t">扬声器 · 音频负载（可选）</div><div class="d">低音量高频+噪声驱动功放，热量贡献小；介意声音就别开</div></div>
+      <label class="switch"><input type="checkbox" id="tgAudio"><span class="track"></span></label></div>
+    <div class="row"><div><div class="t">摄像头 / 手电筒（可选，需授权）</div><div class="d">启动后点下方按钮授权；ISP 图像处理 + LED 都会发热</div></div>
+      <label class="switch"><input type="checkbox" id="tgCam"><span class="track"></span></label></div>
+    <video id="cam" playsinline muted autoplay></video>
+    <button class="ghost" id="camBtn" style="display:none">授权摄像头并尝试开启手电筒</button>
+  </div>
+
+  <button class="big" id="mainBtn">开始发热</button>
+  <button class="ghost" id="fsBtn">GPU 画布全屏（更多像素 = 更热）</button>
+
+  <div class="card">
+    <h2>实时状态</h2>
+    <div class="grid">
+      <div class="stat"><div class="k">已运行 / 剩余</div><div class="v" id="stTime">00:00</div><div class="u" id="stRemain">未启动</div></div>
+      <div class="stat"><div class="k">CPU 线程</div><div class="v" id="stWorkers">0</div><div class="u" id="stOps">0 批/秒</div></div>
+      <div class="stat"><div class="k">GPU 帧率</div><div class="v" id="stFps">—</div><div class="u" id="stIter">着色器迭代 —</div></div>
+      <div class="stat"><div class="k">ML 计算</div><div class="v" id="stMl">—</div><div class="u" id="stMlSub">等待检测</div></div>
+      <div class="stat"><div class="k">电量</div><div class="v" id="stBatt">—</div><div class="u" id="stBattSub">Safari 可能不提供电量 API</div></div>
+      <div class="stat"><div class="k">降频迹象</div><div class="v" id="stThrottle">正常</div><div class="u">帧率/算力明显下滑时提示</div></div>
+    </div>
+    <div style="height:10px"></div>
+    <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted)"><span>发热进度（估算，非真实温度）</span><span id="heatLabel">未预热</span></div>
+    <div style="height:6px"></div>
+    <div class="meter"><div id="heatBar"></div></div>
+    <p style="margin:8px 0 0">网页读不到 iPhone 的真实温度传感器，上面的进度按负载强度 × 时间估算。屏幕自动变暗、帧率掉下来，通常就是系统在限温降频。</p>
+  </div>
+
+  <div class="card" style="padding:10px">
+    <div id="glWrap"><canvas id="gl"></canvas></div>
+    <p style="margin:8px 2px 2px">GPU 负载画面：高迭代着色器实时渲染。关掉 GPU 开关后这里会停。</p>
+  </div>
+
+  <div class="card warn">
+    <h2>安全须知（启动前看完）</h2>
+    <ul>
+      <li>取下手机壳，放在手里或硬桌面上，不要塞进口袋、被窝或包里发热。</li>
+      <li>烫到拿不住、屏幕明显变暗、出现温度警告时，立刻点停止并让手机自然冷却，不要放冰箱、不要冲冷水。</li>
+      <li>插着电发热更快也更烫：长时间极限模式建议不充电，或充电时只用标准模式并有人看着。</li>
+      <li>长期高温会加速电池老化。暖手够用就停，默认 10 分钟自动停就是为此。</li>
+      <li>手感：标准模式一般 3–5 分钟后背板明显温热；环境越冷、亮度越高，体感差异越大。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>每个开关到底调动了什么（说实话版）</h2>
+    <ul>
+      <li><b>CPU</b>：真实多核负载，<span class="mono">navigator.hardwareConcurrency</span> 决定线程数上限。</li>
+      <li><b>GPU</b>：真实 WebGL 着色器负载，每像素跑几十到上百次迭代。</li>
+      <li><b>ML / NPU</b>：iOS Safari 没有把神经引擎（ANE）直接开放给网页的接口。本页会依次尝试 WebNN、WebGPU 计算着色器；都不行时用 GPU/CPU 跑神经网络式矩阵乘法模拟。状态栏会写清实际走的是哪条路，不冒充 NPU。</li>
+      <li><b>屏幕</b>：网页不能改系统亮度，只能常亮 + 高亮画面；亮度请手动拉满。</li>
+      <li><b>网络 / 扬声器 / 摄像头</b>：都是真实负载，但热量贡献小于 CPU+GPU，默认关闭、按需打开。</li>
+      <li><b>震动马达</b>：iOS Safari 不支持网页震动接口，调不了。</li>
+    </ul>
+    <div id="log" class="mono"></div>
+  </div>
+
+  <p class="sub">用法：在 Safari 打开本页 → 亮度拉满 → 选标准三烤 → 点开始发热 → 握住背板。想全屏用：分享 → 添加到主屏幕，再从主屏幕图标打开。</p>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const logEl = $("log");
+function log(msg){
+  const t = new Date().toLocaleTimeString("zh-CN",{hour12:false});
+  logEl.innerHTML = "["+t+"] "+msg+"<br>"+logEl.innerHTML;
+}
+const cores = Math.max(2, navigator.hardwareConcurrency || 4);
+let level = "standard";
+let running = false, startAt = 0, timerId = null, rafId = null;
+let workers = [], workerBatches = 0, lastBatchSnapshot = 0, lastSnapAt = 0;
+let wakeLock = null, netTimer = null, netBytes = 0;
+let audioCtx = null, audioNodes = [];
+let camStream = null;
+let fpsFrames = 0, fpsLastAt = 0, fpsValue = 0, baselineFps = 0, baselineOps = 0, baselineAt = 0;
+let mlDispatches = 0, mlMode = "未启动", mlStop = false;
+let gl = null, glProg = null, glUniforms = {}, glIter = 60;
+
+document.querySelectorAll("#intensitySeg button").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    document.querySelectorAll("#intensitySeg button").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active"); level = btn.dataset.level;
+    log("强度切换为 "+btn.textContent.trim());
+    if(running){ stopAll(false); startAll(); }
+  });
+});
+function workerCount(){
+  if(level==="gentle") return Math.max(2, Math.ceil(cores/2));
+  if(level==="extreme") return Math.min(16, cores*2);
+  return Math.min(12, cores);
+}
+function shaderIter(){
+  return level==="gentle" ? 40 : level==="extreme" ? 140 : 80;
+}
+
+/* ---------- CPU workers ---------- */
+const workerSrc = `
+let batches = 0;
+function burn(){
+  let x = 0.31415926, y = 1.41421356, acc = 0;
+  const m = new Float64Array(64);
+  for(let i=0;i<64;i++) m[i] = Math.sin(i+1)*0.5+0.25;
+  while(true){
+    for(let r=0;r<40;r++){
+      for(let i=0;i<64;i++){
+        x = Math.sin(x + m[i]) * Math.cos(y - m[(i+13)%64]);
+        y = Math.sqrt(Math.abs(x*y) + 1.618) + Math.tan(x*0.5);
+        acc += x*y;
+        m[i] = (m[i]*9301 + 49297) % 233280 / 233280;
+      }
+      x = Math.atan2(y, x+0.001) + Math.log(Math.abs(acc)+2);
+    }
+    batches++;
+    if(batches % 4 === 0) postMessage(batches);
+  }
+}
+burn();`;
+function startCpu(){
+  const n = workerCount();
+  const url = URL.createObjectURL(new Blob([workerSrc],{type:"text/javascript"}));
+  workerBatches = 0;
+  for(let i=0;i<n;i++){
+    const w = new Worker(url);
+    w.onmessage = e => { workerBatches = Math.max(workerBatches, e.data); };
+    workers.push(w);
+  }
+  $("stWorkers").textContent = String(n);
+  log("CPU 已启动 "+n+" 个 Worker 线程（设备逻辑核心 "+cores+"）");
+}
+function stopCpu(){
+  workers.forEach(w=>{ try{w.terminate();}catch(e){} });
+  workers = []; $("stWorkers").textContent = "0"; $("stOps").textContent = "0 批/秒";
+}
+
+/* ---------- GPU WebGL ---------- */
+function initGl(){
+  const canvas = $("gl");
+  gl = canvas.getContext("webgl2",{powerPreference:"high-performance",antialias:false})
+    || canvas.getContext("webgl",{powerPreference:"high-performance",antialias:false});
+  if(!gl){ log("WebGL 不可用，GPU 负载跳过"); return false; }
+  const vs = `attribute vec2 p; void main(){ gl_Position = vec4(p,0.0,1.0); }`;
+  const fs = `
+    precision highp float;
+    uniform vec2 uRes; uniform float uTime; uniform int uIter;
+    void main(){
+      vec2 uv = (gl_FragCoord.xy*2.0 - uRes) / min(uRes.x,uRes.y);
+      vec2 z = uv*1.4; vec2 c = vec2(sin(uTime*0.13)*0.55-0.35, cos(uTime*0.11)*0.45);
+      float acc = 0.0;
+      for(int i=0;i<200;i++){
+        if(i>=uIter) break;
+        z = vec2(z.x*z.x - z.y*z.y, 2.0*z.x*z.y) + c;
+        z += 0.08*vec2(sin(z.y*3.1+uTime*0.4), cos(z.x*2.7-uTime*0.3));
+        acc += sin(z.x*2.0)*cos(z.y*2.0) + sqrt(abs(z.x*z.y)+0.35);
+        if(dot(z,z) > 64.0) z *= 0.35;
+      }
+      float v = fract(acc*0.045 + uTime*0.05);
+      vec3 col = mix(vec3(0.10,0.03,0.01), vec3(1.0,0.45,0.12), v);
+      col = mix(col, vec3(1.0,0.85,0.35), pow(v,3.0));
+      gl_FragColor = vec4(col,1.0);
+    }`;
+  function sh(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); return s; }
+  glProg = gl.createProgram();
+  gl.attachShader(glProg, sh(gl.VERTEX_SHADER,vs));
+  gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(glProg); gl.useProgram(glProg);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1, 1,-1, -1,1, 1,1]),gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(glProg,"p");
+  gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  glUniforms = { res:gl.getUniformLocation(glProg,"uRes"), time:gl.getUniformLocation(glProg,"uTime"), iter:gl.getUniformLocation(glProg,"uIter") };
+  return true;
+}
+function sizeGl(){
+  const canvas = $("gl"); const dpr = Math.min(3, window.devicePixelRatio||1);
+  const w = Math.floor(canvas.clientWidth*dpr), h = Math.floor(canvas.clientHeight*dpr);
+  if(canvas.width!==w || canvas.height!==h){ canvas.width=w; canvas.height=h; if(gl) gl.viewport(0,0,w,h); }
+}
+function gpuFrame(t){
+  if(!running || !$("tgGpu").checked) return;
+  sizeGl();
+  glIter = shaderIter();
+  gl.uniform2f(glUniforms.res, $("gl").width, $("gl").height);
+  gl.uniform1f(glUniforms.time, t*0.001);
+  gl.uniform1i(glUniforms.iter, glIter);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  fpsFrames++;
+  rafId = requestAnimationFrame(gpuFrame);
+}
+function startGpu(){
+  if(!gl && !initGl()) return;
+  fpsFrames = 0; fpsLastAt = performance.now(); baselineFps = 0;
+  rafId = requestAnimationFrame(gpuFrame);
+  log("GPU 着色器已启动，迭代 "+shaderIter()+" 次/像素");
+}
+function stopGpu(){
+  if(rafId) cancelAnimationFrame(rafId); rafId = null;
+  if(gl){ gl.clearColor(0.05,0.02,0.01,1); gl.clear(gl.COLOR_BUFFER_BIT); }
+  $("stFps").textContent = "—";
+}
+
+/* ---------- ML: WebNN -> WebGPU -> simulation ---------- */
+async function startMl(){
+  mlStop = false; mlDispatches = 0;
+  // 1) WebNN (real NPU path where the browser exposes it)
+  try{
+    if(navigator.ml && navigator.ml.createContext && window.MLGraphBuilder){
+      const ctx = await navigator.ml.createContext({deviceType:"npu"});
+      const builder = new MLGraphBuilder(ctx);
+      const desc = {dataType:"float32", dimensions:[128,128]};
+      const a = builder.input("a",desc), b = builder.input("b",desc);
+      const out = builder.matmul(a,b);
+      const graph = await builder.build({"out":out});
+      const bufA = new Float32Array(128*128).fill(0.01), bufB = new Float32Array(128*128).fill(0.02);
+      mlMode = "WebNN · NPU";
+      log("ML 走 WebNN，deviceType=npu（浏览器开放的神经引擎路径）");
+      (async function loop(){
+        while(!mlStop){
+          await ctx.compute(graph,{a:bufA,b:bufB},{out:new Float32Array(128*128)});
+          mlDispatches++;
+        }
+      })();
+      return;
+    }
+  }catch(e){ log("WebNN 尝试失败，降级 WebGPU："+e.message); }
+  // 2) WebGPU compute matmul
+  try{
+    if(navigator.gpu){
+      const adapter = await navigator.gpu.requestAdapter({powerPreference:"high-performance"});
+      if(adapter){
+        const device = await adapter.requestDevice();
+        const N = 256;
+        const data = new Float32Array(N*N);
+        for(let i=0;i<data.length;i++) data[i] = Math.sin(i)*0.01;
+        const mk = () => { const b = device.createBuffer({size:data.byteLength, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST}); device.queue.writeBuffer(b,0,data); return b; };
+        const bufA = mk(), bufB = mk();
+        const bufC = device.createBuffer({size:data.byteLength, usage:GPUBufferUsage.STORAGE});
+        const mod = device.createShaderModule({code:`
+          @group(0) @binding(0) var<storage,read> A: array<f32>;
+          @group(0) @binding(1) var<storage,read> B: array<f32>;
+          @group(0) @binding(2) var<storage,read_write> C: array<f32>;
+          @compute @workgroup_size(8,8)
+          fn main(@builtin(global_invocation_id) id: vec3<u32>){
+            let N: u32 = 256u; let r = id.y; let c = id.x;
+            if(r>=N || c>=N){ return; }
+            var s: f32 = 0.0;
+            for(var k: u32 = 0u; k < N; k = k + 1u){ s += A[r*N+k]*B[k*N+c]; }
+            C[r*N+c] = s;
+          }`});
+        const pipe = device.createComputePipeline({layout:"auto", compute:{module:mod, entryPoint:"main"}});
+        const bind = device.createBindGroup({layout:pipe.getBindGroupLayout(0), entries:[
+          {binding:0,resource:{buffer:bufA}},{binding:1,resource:{buffer:bufB}},{binding:2,resource:{buffer:bufC}}]});
+        mlMode = "WebGPU 计算";
+        log("ML 走 WebGPU 计算着色器矩阵乘法（GPU 执行，非 ANE 直调）");
+        (function loop(){
+          if(mlStop) return;
+          const enc = device.createCommandEncoder();
+          const pass = enc.beginComputePass();
+          pass.setPipeline(pipe); pass.setBindGroup(0,bind);
+          pass.dispatchWorkgroups(N/8, N/8);
+          pass.end(); device.queue.submit([enc.finish()]);
+          mlDispatches++;
+          setTimeout(loop, 0);
+        })();
+        return;
+      }
+    }
+  }catch(e){ log("WebGPU 尝试失败，降级模拟："+e.message); }
+  // 3) Simulation: neural-net-style matmul on a worker-fed loop
+  mlMode = "ML 模拟（CPU/GPU）";
+  log("当前 Safari 未开放 WebNN/WebGPU 计算，ML 负载用矩阵乘法模拟（热量真实，路径如实标注）");
+  (function loop(){
+    if(mlStop) return;
+    const N = 96; const a = new Float32Array(N*N), b = new Float32Array(N*N), c = new Float32Array(N*N);
+    for(let i=0;i<N*N;i++){ a[i]=Math.sin(i)*0.02; b[i]=Math.cos(i)*0.02; }
+    for(let r=0;r<N;r++) for(let k=0;k<N;k++){ const aik=a[r*N+k]; for(let col=0;col<N;col++) c[r*N+col]+=aik*b[k*N+col]; }
+    mlDispatches++;
+    setTimeout(loop, 0);
+  })();
+}
+function stopMl(){ mlStop = true; $("stMl").textContent = "—"; }
+
+/* ---------- WakeLock / Network / Audio / Camera ---------- */
+async function startWake(){
+  try{
+    if("wakeLock" in navigator){ wakeLock = await navigator.wakeLock.request("screen"); log("屏幕常亮已开启"); }
+  }catch(e){ log("屏幕常亮请求失败："+e.message); }
+}
+function startNet(){
+  const tick = async () => {
+    try{
+      const r = await fetch(location.href.split("?")[0]+"?warm="+Date.now(), {cache:"no-store"});
+      const buf = await r.arrayBuffer(); netBytes += buf.byteLength;
+    }catch(e){}
+  };
+  tick(); netTimer = setInterval(tick, 1200);
+  log("网络负载已启动（循环拉取本页）");
+}
+function startAudio(){
+  try{
+    audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    const gain = audioCtx.createGain(); gain.gain.value = 0.04; gain.connect(audioCtx.destination);
+    const osc = audioCtx.createOscillator(); osc.type="sawtooth"; osc.frequency.value=12400; osc.connect(gain); osc.start();
+    const len = audioCtx.sampleRate*2; const buf = audioCtx.createBuffer(1,len,audioCtx.sampleRate);
+    const d = buf.getChannelData(0); for(let i=0;i<len;i++) d[i]=Math.random()*2-1;
+    const noise = audioCtx.createBufferSource(); noise.buffer=buf; noise.loop=true;
+    const nf = audioCtx.createBiquadFilter(); nf.type="highpass"; nf.frequency.value=8000;
+    noise.connect(nf); nf.connect(gain); noise.start();
+    audioNodes = [osc,noise,gain];
+    log("扬声器负载已启动（低音量高频+噪声）");
+  }catch(e){ log("音频负载失败："+e.message); }
+}
+$("camBtn").addEventListener("click", async ()=>{
+  try{
+    camStream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}, audio:false});
+    const v = $("cam"); v.srcObject = camStream; v.style.display="block";
+    const track = camStream.getVideoTracks()[0];
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if(caps.torch){ await track.applyConstraints({advanced:[{torch:true}]}); log("手电筒已开启（LED 发热）"); }
+    else log("摄像头已启动；此浏览器未开放手电筒控制，靠 ISP 处理发热");
+  }catch(e){ log("摄像头授权失败："+e.message); }
+});
+function stopExtras(){
+  if(wakeLock){ wakeLock.release().catch(()=>{}); wakeLock=null; }
+  if(netTimer){ clearInterval(netTimer); netTimer=null; }
+  audioNodes.forEach(n=>{ try{n.stop&&n.stop();}catch(e){} try{n.disconnect&&n.disconnect();}catch(e){} });
+  audioNodes=[]; if(audioCtx){ audioCtx.close().catch(()=>{}); audioCtx=null; }
+  if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; $("cam").style.display="none"; }
+}
+
+/* ---------- Stats / heat estimate ---------- */
+function fmtTime(s){ s=Math.max(0,Math.floor(s)); return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); }
+function tickStats(){
+  if(!running) return;
+  const now = performance.now();
+  const elapsed = (now-startAt)/1000;
+  const total = parseInt($("duration").value,10)*60;
+  $("stTime").textContent = fmtTime(elapsed);
+  $("stRemain").textContent = "剩余 "+fmtTime(total-elapsed)+" 自动停";
+  // ops rate
+  const dt = (now-lastSnapAt)/1000;
+  let ops = 0;
+  if(dt>0.5){ ops = Math.round((workerBatches-lastBatchSnapshot)/dt); lastBatchSnapshot=workerBatches; lastSnapAt=now; }
+  if($("tgCpu").checked) $("stOps").textContent = ops+" 批/秒（累计 "+workerBatches+"）";
+  // fps
+  const fdt = (now-fpsLastAt)/1000;
+  if(fdt>=1){ fpsValue = Math.round(fpsFrames/fdt); fpsFrames=0; fpsLastAt=now; }
+  if($("tgGpu").checked){ $("stFps").textContent = fpsValue+" fps"; $("stIter").textContent = "迭代 "+glIter+" 次/像素"; }
+  if($("tgMl").checked){ $("stMl").textContent = mlDispatches+" 次"; $("stMlSub").textContent = mlMode; }
+  if($("tgNet").checked) logNet(netBytes);
+  // baseline + throttle
+  if(elapsed>8 && elapsed<12 && !baselineAt){ baselineFps=fpsValue; baselineOps=ops; baselineAt=now; }
+  let throttled = false;
+  if(baselineAt){
+    if($("tgGpu").checked && baselineFps>10 && fpsValue < baselineFps*0.7) throttled=true;
+    if($("tgCpu").checked && baselineOps>5 && ops>0 && ops < baselineOps*0.65) throttled=true;
+  }
+  $("stThrottle").textContent = throttled ? "疑似降频" : "正常";
+  $("stThrottle").style.color = throttled ? "#ffb02e" : "";
+  // heat estimate: intensity weight x minutes
+  const w = level==="gentle"?0.55:level==="extreme"?1.35:1.0;
+  const parts = ($("tgCpu").checked?0.45:0)+($("tgGpu").checked?0.35:0)+($("tgMl").checked?0.15:0)+($("tgNet").checked?0.05:0);
+  const score = Math.min(100, elapsed/60 * 14 * w * Math.max(0.3,parts));
+  $("heatBar").style.width = score+"%";
+  $("heatLabel").textContent = score<20?"预热中":score<45?"温热":score<75?"明显发热":"很烫 · 注意降频";
+  if(elapsed>=total){ stopAll(true); }
+}
+let lastNetLog=0;
+function logNet(bytes){
+  if(performance.now()-lastNetLog>10000){ lastNetLog=performance.now(); log("网络累计拉取 "+(bytes/1024).toFixed(0)+" KB"); }
+}
+async function refreshBattery(){
+  try{
+    if(navigator.getBattery){
+      const b = await navigator.getBattery();
+      const upd=()=>{ $("stBatt").textContent = Math.round(b.level*100)+"%"; $("stBattSub").textContent = b.charging?"充电中（发热更快）":"未充电"; };
+      upd(); b.addEventListener("levelchange",upd); b.addEventListener("chargingchange",upd);
+    } else { $("stBatt").textContent="—"; $("stBattSub").textContent="Safari 不提供电量 API，看状态栏即可"; }
+  }catch(e){}
+}
+
+/* ---------- Start / Stop ---------- */
+function startAll(){
+  if(level==="extreme" && !confirm("极限模式会让手机很快变烫并可能触发系统降频。确认已取下手机壳、有人看着？")) return;
+  running = true; startAt = performance.now(); lastSnapAt = startAt; lastBatchSnapshot = 0; workerBatches = 0;
+  baselineAt = 0; baselineFps = 0; baselineOps = 0; netBytes = 0;
+  const pill = $("statusPill"); pill.textContent="发热中"; pill.classList.add("on");
+  const btn = $("mainBtn"); btn.textContent="停止发热"; btn.classList.add("stop");
+  if($("tgCpu").checked) startCpu();
+  if($("tgGpu").checked) startGpu();
+  if($("tgMl").checked) startMl();
+  if($("tgWake").checked) startWake();
+  if($("tgNet").checked) startNet();
+  if($("tgAudio").checked) startAudio();
+  $("camBtn").style.display = $("tgCam").checked ? "block" : "none";
+  timerId = setInterval(tickStats, 500); tickStats();
+  log("已启动 · 强度="+level+" · 自动停止 "+$("duration").value+" 分钟");
+}
+function stopAll(auto){
+  running = false;
+  if(timerId) clearInterval(timerId); timerId=null;
+  stopCpu(); stopGpu(); stopMl(); stopExtras();
+  const pill = $("statusPill"); pill.textContent = auto?"已自动停止":"未启动"; pill.classList.remove("on");
+  const btn = $("mainBtn"); btn.textContent="开始发热"; btn.classList.remove("stop");
+  $("stRemain").textContent = auto?"到时自动停，可再次启动":"未启动";
+  $("heatBar").style.width="0%"; $("heatLabel").textContent="冷却中";
+  log(auto?"到达设定时长，已自动停止全部负载":"已手动停止全部负载");
+}
+$("mainBtn").addEventListener("click",()=>{ running ? stopAll(false) : startAll(); });
+$("fsBtn").addEventListener("click",()=>{
+  const w = $("glWrap");
+  if(w.requestFullscreen) w.requestFullscreen().catch(()=>log("全屏请求被浏览器拒绝"));
+  else if(w.webkitRequestFullscreen) w.webkitRequestFullscreen();
+  else log("此浏览器不支持元素全屏；可把页面添加到主屏幕后打开");
+});
+document.addEventListener("visibilitychange",()=>{
+  if(running && !document.hidden && $("tgWake").checked && !wakeLock) startWake();
+  if(document.hidden && running) log("页面切到后台：Safari 会限制后台负载，发热会明显减弱，回到前台恢复");
+});
+["tgCpu","tgGpu","tgMl","tgNet","tgAudio","tgCam"].forEach(id=>{
+  $(id).addEventListener("change",()=>{
+    if(running){ stopAll(false); startAll(); }
+    $("camBtn").style.display = $("tgCam").checked ? "block" : "none";
+  });
+});
+window.addEventListener("resize", sizeGl);
+refreshBattery();
+log("页面就绪：逻辑核心 "+cores+" · WebGPU "+(navigator.gpu?"可用":"不可用")+" · WebNN "+(navigator.ml?"可用":"不可用")+" · WakeLock "+("wakeLock" in navigator?"可用":"不可用"));
+</script>
+</body>
+</html>
